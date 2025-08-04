@@ -1,0 +1,98 @@
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import torch.nn.functional as F
+import matplotlib.pyplot as plt
+from scipy import stats
+
+# 配置
+EPOCHS = 50
+LR = 0.05
+N_EXPERIMENTS = 100
+torch.manual_seed(42)
+
+# 数据生成
+def generate_data(n=512):
+    x = torch.rand(n, 2) * 4 - 2
+    y = torch.relu(x[:, 0] + 0.5*x[:, 1] - 0.3).unsqueeze(1)
+    return x, y
+
+# 模型定义
+class NoOutputModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(2, 1)
+        nn.init.xavier_uniform_(self.fc.weight)
+        nn.init.zeros_(self.fc.bias)
+        
+    def forward(self, x):
+        return F.relu(self.fc(x))
+
+class StandardModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc1 = nn.Linear(2, 1)
+        self.fc2 = nn.Linear(1, 1)
+        nn.init.xavier_uniform_(self.fc1.weight)
+        nn.init.zeros_(self.fc1.bias)
+        nn.init.ones_(self.fc2.weight)
+        nn.init.zeros_(self.fc2.bias)
+        
+    def forward(self, x):
+        return self.fc2(F.relu(self.fc1(x)))
+
+# 实验执行
+def run_experiments(model_class):
+    mses = []
+    for _ in range(N_EXPERIMENTS):
+        model = model_class()
+        optimizer = optim.Adam(model.parameters(), lr=LR)
+        X, Y = generate_data()
+        
+        for _ in range(EPOCHS):
+            optimizer.zero_grad()
+            loss = F.mse_loss(model(X), Y)
+            loss.backward()
+            optimizer.step()
+        
+        mses.append(loss.item() * 1e4)  # 转换为×10⁻⁴
+    
+    return np.array(mses)
+
+# 主程序
+if __name__ == "__main__":
+    # 运行实验
+    no_output_mses = run_experiments(NoOutputModel)
+    standard_mses = run_experiments(StandardModel)
+    
+    # 设置画布
+    plt.figure(figsize=(14, 6))
+
+    # 左图：无输出层模型误差分布
+    plt.subplot(121)
+    plt.hist(no_output_mses, bins=20, color='skyblue', edgecolor='k', alpha=0.7)
+    plt.xlabel('Final MSE (×10⁻⁴)', fontsize=12)
+    plt.ylabel('Frequency', fontsize=12)
+    plt.title(f'No-Output Model Error Distribution\n({EPOCHS} Epochs)', fontsize=14, pad=20)
+    plt.grid(axis='y', alpha=0.3)
+
+    # 标注统计量
+    plt.axvline(np.median(no_output_mses), color='r', linestyle='--', 
+                label=f'Average: {np.average(no_output_mses):.1f}')
+    plt.legend()
+
+    # 右图：标准模型误差分布
+    plt.subplot(122)
+    plt.hist(standard_mses, bins=20, color='lightgreen', edgecolor='k', alpha=0.7)
+    plt.xlabel('Final MSE (×10⁻⁴)', fontsize=12)
+    plt.title(f'Standard Model Error Distribution\n({EPOCHS} Epochs)', fontsize=14, pad=20)
+    plt.grid(axis='y', alpha=0.3)
+
+    # 标注统计量
+    plt.axvline(np.median(standard_mses), color='purple', linestyle=':', 
+                label=f'Average: {np.average(standard_mses):.1f}')
+    plt.legend()
+
+    plt.tight_layout()
+    plt.show()
